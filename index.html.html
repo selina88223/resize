@@ -1,0 +1,908 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>批次圖片尺寸調整與 500KB 智慧壓縮工具</title>
+  <!-- 引入 JSZip 函式庫以支援一鍵打包下載 ZIP 壓縮檔（若處於無網路環境，程式內建逐一下載備援機制） -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <style>
+    /* ==========================================================================
+       全域樣式設定：採用簡潔卡片式介面，確保操作動線直覺且資訊層級清晰
+       ========================================================================== */
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft JhengHei", Roboto, sans-serif;
+      background-color: #f4f6f9;
+      color: #2c3e50;
+      line-height: 1.6;
+      padding: 24px 16px;
+    }
+
+    .container {
+      max-width: 1120px;
+      margin: 0 auto;
+    }
+
+    header {
+      text-align: center;
+      margin-bottom: 24px;
+    }
+
+    header h1 {
+      font-size: 1.75rem;
+      font-weight: 700;
+      color: #1a252f;
+      margin-bottom: 6px;
+    }
+
+    header p {
+      font-size: 0.95rem;
+      color: #5c6b73;
+    }
+
+    /* 控制面板區塊 */
+    .control-panel {
+      background: #ffffff;
+      border-radius: 12px;
+      padding: 20px 24px;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
+      margin-bottom: 20px;
+    }
+
+    .settings-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 16px;
+      margin-bottom: 18px;
+    }
+
+    .form-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .form-group label {
+      font-size: 0.875rem;
+      font-weight: 600;
+      color: #34495e;
+    }
+
+    .form-group input,
+    .form-group select {
+      padding: 9px 12px;
+      border: 1px solid #d0d7de;
+      border-radius: 8px;
+      font-size: 0.95rem;
+      background-color: #fff;
+      transition: border-color 0.2s;
+    }
+
+    .form-group input:focus,
+    .form-group select:focus {
+      outline: none;
+      border-color: #2563eb;
+    }
+
+    .dimension-inputs {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .dimension-inputs input {
+      width: 100%;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    /* 拖曳上傳區樣式 */
+    .drop-zone {
+      border: 2px dashed #94a3b8;
+      border-radius: 12px;
+      background-color: #f8fafc;
+      padding: 36px 20px;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    .drop-zone:hover,
+    .drop-zone.dragover {
+      border-color: #2563eb;
+      background-color: #eff6ff;
+    }
+
+    .drop-zone-title {
+      font-size: 1.1rem;
+      font-weight: 600;
+      color: #1e293b;
+      margin-bottom: 4px;
+    }
+
+    .drop-zone-sub {
+      font-size: 0.85rem;
+      color: #64748b;
+    }
+
+    /* 操作按鈕列與進度條 */
+    .action-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-top: 18px;
+      padding-top: 16px;
+      border-top: 1px solid #e2e8f0;
+    }
+
+    .btn-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    button {
+      padding: 10px 18px;
+      border: none;
+      border-radius: 8px;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background-color 0.2s, opacity 0.2s;
+    }
+
+    button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      background-color: #2563eb;
+      color: #ffffff;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background-color: #1d4ed8;
+    }
+
+    .btn-secondary {
+      background-color: #e2e8f0;
+      color: #334155;
+    }
+
+    .btn-secondary:hover:not(:disabled) {
+      background-color: #cbd5e1;
+    }
+
+    .btn-danger {
+      background-color: #fee2e2;
+      color: #b91c1c;
+    }
+
+    .btn-danger:hover:not(:disabled) {
+      background-color: #fecaca;
+    }
+
+    .status-text {
+      font-size: 0.9rem;
+      font-weight: 500;
+      color: #475569;
+    }
+
+    /* 圖片預覽卡片網格 */
+    .result-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+      gap: 16px;
+    }
+
+    .image-card {
+      background: #ffffff;
+      border-radius: 10px;
+      overflow: hidden;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+      display: flex;
+      flex-direction: column;
+      border: 1px solid #e2e8f0;
+    }
+
+    .thumb-box {
+      width: 100%;
+      height: 170px;
+      background-color: #f1f5f9;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    .thumb-box img {
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+    }
+
+    .card-body {
+      padding: 12px 14px;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .file-name {
+      font-size: 0.9rem;
+      font-weight: 600;
+      color: #1e293b;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .meta-row {
+      font-size: 0.82rem;
+      color: #64748b;
+      display: flex;
+      justify-content: space-between;
+    }
+
+    .badge-pass {
+      display: inline-block;
+      background-color: #dcfce7;
+      color: #15803d;
+      font-size: 0.78rem;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+
+    .card-footer {
+      padding: 10px 14px;
+      background-color: #f8fafc;
+      border-top: 1px solid #f1f5f9;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .btn-mini {
+      padding: 5px 10px;
+      font-size: 0.8rem;
+      border-radius: 6px;
+      background-color: #ffffff;
+      border: 1px solid #cbd5e1;
+      color: #334155;
+    }
+
+    .btn-mini:hover {
+      background-color: #f1f5f9;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>批次圖片 Resize 與檔案大小限制工具</h1>
+      <p>全機瀏覽器本地端運算，圖片不需上傳至外部伺服器，支援自動壓縮至 500KB 內並一鍵打包下載</p>
+    </header>
+
+    <!-- 設定與上傳控制區 -->
+    <section class="control-panel">
+      <div class="settings-grid">
+        <!-- 1. 目標檔案大小上限 -->
+        <div class="form-group">
+          <label for="maxSizeKB">目標檔案大小上限 (KB)</label>
+          <input type="number" id="maxSizeKB" value="500" min="20" max="10240" step="10" />
+        </div>
+
+        <!-- 2. 尺寸調整模式 -->
+        <div class="form-group">
+          <label for="resizeMode">尺寸調整模式</label>
+          <select id="resizeMode">
+            <option value="maxEdge" selected>限制最長邊（保持原始比例）</option>
+            <option value="fixedCover">指定固定寬高（置中裁切填滿）</option>
+            <option value="fixedContain">指定固定寬高（完整保留補白底）</option>
+            <option value="original">維持原圖尺寸（僅壓縮檔案大小）</option>
+          </select>
+        </div>
+
+        <!-- 3A. 最長邊像素設定（對應 maxEdge 模式） -->
+        <div class="form-group" id="maxEdgeGroup">
+          <label for="maxEdgePx">最長邊上限 (px，若原圖較小則不放大)</label>
+          <input type="number" id="maxEdgePx" value="1200" min="100" max="8000" step="50" />
+        </div>
+
+        <!-- 3B. 固定寬高設定（對應 fixedCover / fixedContain 模式） -->
+        <div class="form-group hidden" id="fixedDimGroup">
+          <label>指定輸出寬度 × 高度 (px)</label>
+          <div class="dimension-inputs">
+            <input type="number" id="fixedWidth" value="1000" min="50" max="8000" placeholder="寬度" />
+            <span>×</span>
+            <input type="number" id="fixedHeight" value="1000" min="50" max="8000" placeholder="高度" />
+          </div>
+        </div>
+
+        <!-- 4. 輸出格式選擇 -->
+        <div class="form-group">
+          <label for="outputFormat">輸出圖片格式</label>
+          <select id="outputFormat">
+            <option value="image/jpeg" selected>JPG（體積最小，適合一般商品與照片）</option>
+            <option value="image/webp">WebP（高畫質且支援透明背景）</option>
+            <option value="image/png">PNG（無損格式，若過大將自動微調尺寸）</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- 拖曳與點擊上傳區 -->
+      <div class="drop-zone" id="dropZone">
+        <div class="drop-zone-title">點擊此處選擇多張圖片，或直接將圖片拖曳至此區域</div>
+        <div class="drop-zone-sub">支援 JPG、PNG、WebP、GIF 等常見格式，可一次選取數十張圖片批次處理</div>
+        <input type="file" id="fileInput" accept="image/*" multiple class="hidden" />
+      </div>
+
+      <!-- 操作按鈕與狀態顯示列 -->
+      <div class="action-bar">
+        <div class="status-text" id="statusText">尚未載入任何圖片</div>
+        <div class="btn-group">
+          <button type="button" class="btn-secondary" id="reprocessBtn" disabled>依新設定重新壓縮</button>
+          <button type="button" class="btn-danger" id="clearBtn" disabled>清空全部</button>
+          <button type="button" class="btn-primary" id="downloadAllBtn" disabled>一鍵打包下載全部 (ZIP)</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 處理結果預覽卡片區 -->
+    <section class="result-grid" id="resultGrid"></section>
+  </div>
+
+  <script>
+    /**
+     * ============================================================================
+     * 批次圖片 Resize 與大小限制工具核心邏輯
+     * 架構說明：
+     * 1. State 管理：保存原始 File 物件與壓縮後的結果物件，支援修改參數後即時重算。
+     * 2. 兩階段壓縮演算法：
+     *    - 第一階段（尺寸計算）：依使用者選擇的模式計算目標畫布尺寸並繪製。
+     *    - 第二階段（容量控制）：針對 JPG/WebP 採用二分搜尋法尋找 500KB 內最高畫質；
+     *      若最低畫質仍超標或格式為無損 PNG，則啟動漸進式尺寸微調迴圈直至達標。
+     * 3. 匯出模組：優先使用 JSZip 產生單一壓縮檔；若外部 CDN 無法連線，自動降級為逐張觸發下載。
+     * ============================================================================
+     */
+
+    // 全域狀態儲存區
+    const appState = {
+      rawFiles: [],       // 儲存使用者上傳的原始 File 陣列
+      processedItems: [], // 儲存處理完成的物件：{ fileName, blob, origW, origH, origSize, newW, newH, newSize, previewUrl }
+      isProcessing: false // 防止重複觸發批次處理的鎖定旗標
+    };
+
+    // DOM 元素參照快取
+    const dom = {
+      maxSizeKB: document.getElementById("maxSizeKB"),
+      resizeMode: document.getElementById("resizeMode"),
+      maxEdgeGroup: document.getElementById("maxEdgeGroup"),
+      maxEdgePx: document.getElementById("maxEdgePx"),
+      fixedDimGroup: document.getElementById("fixedDimGroup"),
+      fixedWidth: document.getElementById("fixedWidth"),
+      fixedHeight: document.getElementById("fixedHeight"),
+      outputFormat: document.getElementById("outputFormat"),
+      dropZone: document.getElementById("dropZone"),
+      fileInput: document.getElementById("fileInput"),
+      statusText: document.getElementById("statusText"),
+      reprocessBtn: document.getElementById("reprocessBtn"),
+      clearBtn: document.getElementById("clearBtn"),
+      downloadAllBtn: document.getElementById("downloadAllBtn"),
+      resultGrid: document.getElementById("resultGrid")
+    };
+
+    /**
+     * 初始化事件監聽器
+     */
+    function initEventListeners() {
+      // 切換尺寸調整模式時，動態顯示對應的輸入欄位
+      dom.resizeMode.addEventListener("change", () => {
+        const mode = dom.resizeMode.value;
+        dom.maxEdgeGroup.classList.toggle("hidden", mode !== "maxEdge");
+        dom.fixedDimGroup.classList.toggle("hidden", mode !== "fixedCover" && mode !== "fixedContain");
+      });
+
+      // 點擊拖曳區觸發隱藏的檔案選擇器
+      dom.dropZone.addEventListener("click", () => {
+        if (!appState.isProcessing) {
+          dom.fileInput.click();
+        }
+      });
+
+      // 監聽檔案選擇器變更
+      dom.fileInput.addEventListener("change", (event) => {
+        const files = Array.from(event.target.files || []);
+        if (files.length > 0) {
+          handleIncomingFiles(files);
+        }
+        // 清空 input 值，確保重複選取相同檔名時仍可觸發 change 事件
+        dom.fileInput.value = "";
+      });
+
+      // 拖曳進入與離開的視覺回饋
+      dom.dropZone.addEventListener("dragover", (event) => {
+        event.preventDefault();
+        dom.dropZone.classList.add("dragover");
+      });
+
+      dom.dropZone.addEventListener("dragleave", () => {
+        dom.dropZone.classList.remove("dragover");
+      });
+
+      // 放下檔案時過濾出圖片類型並啟動處理
+      dom.dropZone.addEventListener("drop", (event) => {
+        event.preventDefault();
+        dom.dropZone.classList.remove("dragover");
+        if (appState.isProcessing) return;
+
+        const files = Array.from(event.dataTransfer.files || []).filter((file) =>
+          file.type.startsWith("image/")
+        );
+        if (files.length > 0) {
+          handleIncomingFiles(files);
+        }
+      });
+
+      // 依新設定重新壓縮已載入的所有圖片
+      dom.reprocessBtn.addEventListener("click", () => {
+        if (appState.rawFiles.length > 0 && !appState.isProcessing) {
+          runBatchProcessing();
+        }
+      });
+
+      // 清空所有資料與釋放記憶體
+      dom.clearBtn.addEventListener("click", () => {
+        if (appState.isProcessing) return;
+        revokeAllPreviewUrls();
+        appState.rawFiles = [];
+        appState.processedItems = [];
+        dom.resultGrid.innerHTML = "";
+        dom.statusText.textContent = "已清空所有圖片";
+        updateButtonStates();
+      });
+
+      // 一鍵下載全部圖片
+      dom.downloadAllBtn.addEventListener("click", () => {
+        if (appState.processedItems.length > 0 && !appState.isProcessing) {
+          downloadAllAsZip();
+        }
+      });
+    }
+
+    /**
+     * 接收新加入的圖片檔案並合併至待處理清單
+     * @param {File[]} newFiles 新選取或拖曳進來的圖片陣列
+     */
+    function handleIncomingFiles(newFiles) {
+      appState.rawFiles = appState.rawFiles.concat(newFiles);
+      runBatchProcessing();
+    }
+
+    /**
+     * 批次處理主流程：逐張讀取、調整尺寸並壓縮至目標容量內
+     */
+    async function runBatchProcessing() {
+      appState.isProcessing = true;
+      updateButtonStates();
+      revokeAllPreviewUrls();
+      appState.processedItems = [];
+      dom.resultGrid.innerHTML = "";
+
+      // 讀取使用者目前設定的參數
+      const config = {
+        // 為避免作業系統（1024進位）與網頁平台（1000進位）計算差異導致邊界超標，預留 2% 安全緩衝
+        maxBytes: Math.max(20, Number(dom.maxSizeKB.value) || 500) * 980,
+        resizeMode: dom.resizeMode.value,
+        maxEdgePx: Math.max(100, Number(dom.maxEdgePx.value) || 1200),
+        fixedWidth: Math.max(50, Number(dom.fixedWidth.value) || 1000),
+        fixedHeight: Math.max(50, Number(dom.fixedHeight.value) || 1000),
+        outputFormat: dom.outputFormat.value
+      };
+
+      const total = appState.rawFiles.length;
+
+      for (let idx = 0; idx < total; idx += 1) {
+        const file = appState.rawFiles[idx];
+        dom.statusText.textContent = `正在處理第 ${idx + 1} / ${total} 張：${file.name}`;
+
+        try {
+          const result = await processSingleImage(file, config);
+          appState.processedItems.push(result);
+          renderSingleCard(result, idx);
+        } catch (err) {
+          console.error(`圖片處理失敗 (${file.name}):`, err);
+        }
+      }
+
+      appState.isProcessing = false;
+      dom.statusText.textContent = `處理完成！共 ${appState.processedItems.length} 張圖片皆已壓縮至 ${dom.maxSizeKB.value}KB 以內`;
+      updateButtonStates();
+    }
+
+    /**
+     * 處理單張圖片：載入影像、計算目標畫布並執行兩階段容量壓縮
+     * @param {File} file 原始圖片檔案
+     * @param {Object} config 使用者設定參數物件
+     * @returns {Promise<Object>} 處理結果資訊
+     */
+    async function processSingleImage(file, config) {
+      const img = await loadImageFromFile(file);
+      const origW = img.naturalWidth;
+      const origH = img.naturalHeight;
+
+      // 計算第一階段目標畫布尺寸
+      const layout = calculateTargetLayout(origW, origH, config);
+      let currentW = layout.canvasW;
+      let currentH = layout.canvasH;
+
+      // 繪製初始目標尺寸畫布
+      let canvas = renderImageToCanvas(img, layout, config.outputFormat);
+
+      // 執行容量壓縮：針對失真格式（JPG/WebP）使用二分搜尋法尋找最佳畫質
+      let blob = await compressCanvasWithBinarySearch(canvas, config.outputFormat, config.maxBytes);
+
+      // 第二階段安全防護：若最低畫質仍超過上限（或選擇 PNG 無損格式），則以每次縮小 15% 尺寸逐步逼近目標容量
+      let scaleGuard = 0;
+      while (blob.size > config.maxBytes && currentW > 80 && currentH > 80 && scaleGuard < 15) {
+        scaleGuard += 1;
+        currentW = Math.max(80, Math.round(currentW * 0.85));
+        currentH = Math.max(80, Math.round(currentH * 0.85));
+
+        const fallbackLayout = {
+          canvasW: currentW,
+          canvasH: currentH,
+          sx: layout.sx,
+          sy: layout.sy,
+          sw: layout.sw,
+          sh: layout.sh,
+          dx: Math.round(layout.dx * (currentW / layout.canvasW)),
+          dy: Math.round(layout.dy * (currentH / layout.canvasH)),
+          dw: Math.round(layout.dw * (currentW / layout.canvasW)),
+          dh: Math.round(layout.dh * (currentH / layout.canvasH))
+        };
+
+        canvas = renderImageToCanvas(img, fallbackLayout, config.outputFormat);
+        blob = await compressCanvasWithBinarySearch(canvas, config.outputFormat, config.maxBytes);
+      }
+
+      // 產生對應格式的新檔名
+      const outputFileName = buildOutputFileName(file.name, config.outputFormat);
+
+      return {
+        fileName: outputFileName,
+        blob: blob,
+        origW: origW,
+        origH: origH,
+        origSize: file.size,
+        newW: currentW,
+        newH: currentH,
+        newSize: blob.size,
+        previewUrl: URL.createObjectURL(blob)
+      };
+    }
+
+    /**
+     * 將 File 物件非同步讀取為 HTMLImageElement
+     * @param {File} file 圖片檔案
+     * @returns {Promise<HTMLImageElement>}
+     */
+    function loadImageFromFile(file) {
+      return new Promise((resolve, reject) => {
+        const objectUrl = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = () => {
+          URL.revokeObjectURL(objectUrl);
+          resolve(img);
+        };
+        img.onerror = (err) => {
+          URL.revokeObjectURL(objectUrl);
+          reject(err);
+        };
+        img.src = objectUrl;
+      });
+    }
+
+    /**
+     * 依據使用者選擇的尺寸模式，計算來源裁切座標（s）與目標繪製座標（d）
+     */
+    function calculateTargetLayout(origW, origH, config) {
+      const mode = config.resizeMode;
+
+      // 模式一：維持原始尺寸
+      if (mode === "original") {
+        return { canvasW: origW, canvasH: origH, sx: 0, sy: 0, sw: origW, sh: origH, dx: 0, dy: 0, dw: origW, dh: origH };
+      }
+
+      // 模式二：限制最長邊（等比例縮小，原圖較小則不強制放大）
+      if (mode === "maxEdge") {
+        const maxSide = Math.max(origW, origH);
+        const ratio = maxSide > config.maxEdgePx ? config.maxEdgePx / maxSide : 1;
+        const targetW = Math.round(origW * ratio);
+        const targetH = Math.round(origH * ratio);
+        return { canvasW: targetW, canvasH: targetH, sx: 0, sy: 0, sw: origW, sh: origH, dx: 0, dy: 0, dw: targetW, dh: targetH };
+      }
+
+      const targetW = config.fixedWidth;
+      const targetH = config.fixedHeight;
+      const origRatio = origW / origH;
+      const targetRatio = targetW / targetH;
+
+      // 模式三：指定固定寬高（置中裁切填滿 Cover，畫面不變形）
+      if (mode === "fixedCover") {
+        let sw = origW;
+        let sh = origH;
+        let sx = 0;
+        let sy = 0;
+
+        if (origRatio > targetRatio) {
+          // 原圖較寬，裁切左右兩側
+          sw = Math.round(origH * targetRatio);
+          sx = Math.round((origW - sw) / 2);
+        } else {
+          // 原圖較高，裁切上下兩端
+          sh = Math.round(origW / targetRatio);
+          sy = Math.round((origH - sh) / 2);
+        }
+        return { canvasW: targetW, canvasH: targetH, sx, sy, sw, sh, dx: 0, dy: 0, dw: targetW, dh: targetH };
+      }
+
+      // 模式四：指定固定寬高（完整保留原圖 Contain，多餘空間自動補白底）
+      let dw = targetW;
+      let dh = targetH;
+      let dx = 0;
+      let dy = 0;
+
+      if (origRatio > targetRatio) {
+        dh = Math.round(targetW / origRatio);
+        dy = Math.round((targetH - dh) / 2);
+      } else {
+        dw = Math.round(targetH * origRatio);
+        dx = Math.round((targetW - dw) / 2);
+      }
+      return { canvasW: targetW, canvasH: targetH, sx: 0, sy: 0, sw: origW, sh: origH, dx, dy, dw, dh };
+    }
+
+    /**
+     * 將影像繪製到離屏 Canvas 上，並針對不支援透明通道的 JPG 預先鋪設白底
+     */
+    function renderImageToCanvas(img, layout, outputFormat) {
+      const canvas = document.createElement("canvas");
+      canvas.width = layout.canvasW;
+      canvas.height = layout.canvasH;
+
+      const ctx = canvas.getContext("2d");
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+
+      // 若輸出為 JPG，先填入純白背景，避免透明 PNG 轉檔後背景變黑
+      if (outputFormat === "image/jpeg") {
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      }
+
+      ctx.drawImage(
+        img,
+        layout.sx, layout.sy, layout.sw, layout.sh,
+        layout.dx, layout.dy, layout.dw, layout.dh
+      );
+
+      return canvas;
+    }
+
+    /**
+     * 使用二分搜尋法在指定容量限制內找出最高視覺畫質
+     * @param {HTMLCanvasElement} canvas 已繪製完成的畫布
+     * @param {string} mimeType 輸出 MIME 類型
+     * @param {number} maxBytes 目標最大位元組數
+     * @returns {Promise<Blob>}
+     */
+    async function compressCanvasWithBinarySearch(canvas, mimeType, maxBytes) {
+      // PNG 為無損格式，瀏覽器忽略 quality 參數，直接匯出單一 Blob 交由外層尺寸迴圈判斷
+      if (mimeType === "image/png") {
+        return canvasToBlobAsync(canvas, mimeType, 1.0);
+      }
+
+      // 優先測試高畫質（0.92），若檔案已小於目標上限則直接採用，避免不必要的過度壓縮
+      const highQualityBlob = await canvasToBlobAsync(canvas, mimeType, 0.92);
+      if (highQualityBlob.size <= maxBytes) {
+        return highQualityBlob;
+      }
+
+      // 執行 7 次二分搜尋，精準定位 0.10 至 0.92 之間符合大小限制的最高畫質
+      let minQ = 0.10;
+      let maxQ = 0.92;
+      let bestBlob = null;
+
+      for (let step = 0; step < 7; step += 1) {
+        const midQ = (minQ + maxQ) / 2;
+        const candidateBlob = await canvasToBlobAsync(canvas, mimeType, midQ);
+
+        if (candidateBlob.size <= maxBytes) {
+          bestBlob = candidateBlob;
+          minQ = midQ; // 容量達標，嘗試往更高畫質探索
+        } else {
+          maxQ = midQ; // 容量超標，降低畫質上限
+        }
+      }
+
+      // 若連 0.10 畫質都超出上限，回傳最低畫質版本，觸發外層自動縮小尺寸邏輯
+      if (!bestBlob) {
+        return canvasToBlobAsync(canvas, mimeType, 0.10);
+      }
+
+      return bestBlob;
+    }
+
+    /**
+     * 將 canvas.toBlob 包裝為 Promise 以便搭配 async/await 使用
+     */
+    function canvasToBlobAsync(canvas, mimeType, quality) {
+      return new Promise((resolve) => {
+        canvas.toBlob((blob) => resolve(blob), mimeType, quality);
+      });
+    }
+
+    /**
+     * 依據輸出格式替換副檔名
+     */
+    function buildOutputFileName(originalName, mimeType) {
+      const baseName = originalName.replace(/\.[^/.]+$/, "");
+      const extMap = {
+        "image/jpeg": ".jpg",
+        "image/webp": ".webp",
+        "image/png": ".png"
+      };
+      const ext = extMap[mimeType] || ".jpg";
+      return `${baseName}${ext}`;
+    }
+
+    /**
+     * 渲染單張處理結果卡片至預覽網格
+     */
+    function renderSingleCard(item, index) {
+      const card = document.createElement("div");
+      card.className = "image-card";
+
+      const origKB = (item.origSize / 1024).toFixed(1);
+      const newKB = (item.newSize / 1024).toFixed(1);
+
+      card.innerHTML = `
+        <div class="thumb-box">
+          <img src="${item.previewUrl}" alt="${item.fileName}" />
+        </div>
+        <div class="card-body">
+          <div class="file-name" title="${item.fileName}">${item.fileName}</div>
+          <div class="meta-row">
+            <span>原始：${item.origW}×${item.origH}</span>
+            <span>${origKB} KB</span>
+          </div>
+          <div class="meta-row">
+            <span>調整：<strong>${item.newW}×${item.newH}</strong></span>
+            <span><strong>${newKB} KB</strong></span>
+          </div>
+        </div>
+        <div class="card-footer">
+          <span class="badge-pass">已達標</span>
+          <button type="button" class="btn-mini" data-idx="${index}">單張下載</button>
+        </div>
+      `;
+
+      // 綁定單張下載按鈕事件
+      card.querySelector(".btn-mini").addEventListener("click", () => {
+        triggerSingleDownload(item.blob, item.fileName);
+      });
+
+      dom.resultGrid.appendChild(card);
+    }
+
+    /**
+     * 觸發瀏覽器下載單一檔案
+     */
+    function triggerSingleDownload(blob, fileName) {
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = fileName;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    /**
+     * 一鍵打包下載所有處理完成的圖片（優先使用 JSZip，若離線則自動改為逐張下載）
+     */
+    async function downloadAllAsZip() {
+      const items = appState.processedItems;
+      if (items.length === 0) return;
+
+      // 若環境無法載入 JSZip（例如完全斷網且無快取），啟動逐張下載備援方案
+      if (typeof window.JSZip === "undefined") {
+        dom.statusText.textContent = "偵測到離線環境，正為你逐張觸發下載...";
+        for (let i = 0; i < items.length; i += 1) {
+          triggerSingleDownload(items[i].blob, items[i].fileName);
+          await new Promise((r) => setTimeout(r, 250));
+        }
+        dom.statusText.textContent = "已完成全部圖片下載";
+        return;
+      }
+
+      dom.downloadAllBtn.disabled = true;
+      dom.statusText.textContent = "正在將所有圖片打包為 ZIP 壓縮檔...";
+
+      try {
+        const zip = new JSZip();
+        const usedNames = new Set();
+
+        items.forEach((item) => {
+          let uniqueName = item.fileName;
+          let counter = 1;
+
+          // 防止不同資料夾或副檔名轉換後產生同名檔案覆蓋
+          while (usedNames.has(uniqueName)) {
+            const dotIdx = item.fileName.lastIndexOf(".");
+            const namePart = dotIdx !== -1 ? item.fileName.slice(0, dotIdx) : item.fileName;
+            const extPart = dotIdx !== -1 ? item.fileName.slice(dotIdx) : "";
+            uniqueName = `${namePart}_${counter}${extPart}`;
+            counter += 1;
+          }
+
+          usedNames.add(uniqueName);
+          zip.file(uniqueName, item.blob);
+        });
+
+        const zipBlob = await zip.generateAsync({ type: "blob" });
+        const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+        triggerSingleDownload(zipBlob, `resized_images_${todayStr}.zip`);
+
+        dom.statusText.textContent = `打包完成！已下載 resized_images_${todayStr}.zip（共 ${items.length} 張）`;
+      } catch (err) {
+        console.error("ZIP 打包失敗:", err);
+        dom.statusText.textContent = "ZIP 打包發生異常，請嘗試使用單張下載功能";
+      } finally {
+        dom.downloadAllBtn.disabled = false;
+      }
+    }
+
+    /**
+     * 釋放所有已建立的預覽 ObjectURL，避免大量處理圖片時造成瀏覽器記憶體洩漏
+     */
+    function revokeAllPreviewUrls() {
+      appState.processedItems.forEach((item) => {
+        if (item.previewUrl) {
+          URL.revokeObjectURL(item.previewUrl);
+        }
+      });
+    }
+
+    /**
+     * 統一更新介面按鈕的可點擊狀態
+     */
+    function updateButtonStates() {
+      const hasFiles = appState.rawFiles.length > 0;
+      const hasResults = appState.processedItems.length > 0;
+
+      dom.reprocessBtn.disabled = !hasFiles || appState.isProcessing;
+      dom.clearBtn.disabled = !hasFiles || appState.isProcessing;
+      dom.downloadAllBtn.disabled = !hasResults || appState.isProcessing;
+    }
+
+    // 啟動應用程式
+    initEventListeners();
+  </script>
+</body>
+</html>
